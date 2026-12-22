@@ -13,11 +13,11 @@ const L = (o: Record<number, Level>, rest: Level = 'none') => Object.fromEntries
 const ROLES: [string, Record<string, Level>][] = [
   ['Admin', L({}, 'full')],
   ['Accounts', L({ 1: 'view', 3: 'view', 4: 'edit', 5: 'edit', 6: 'view', 7: 'edit', 8: 'view', 9: 'view', 10: 'full', 14: 'view', 16: 'full', 17: 'view', 19: 'full', 20: 'view', 22: 'full', 23: 'full', 24: 'full', 26: 'view', 27: 'edit', 28: 'view', 29: 'view' })],
-  ['Sales', L({ 1: 'view', 5: 'edit', 6: 'full', 7: 'full', 8: 'full', 9: 'edit', 10: 'view', 11: 'view', 12: 'view', 13: 'view', 17: 'view', 19: 'edit', 20: 'view', 26: 'view', 27: 'edit', 28: 'edit', 29: 'view' })],
+  ['Sales', L({ 1: 'view', 4: 'edit', 6: 'full', 7: 'full', 8: 'full', 9: 'edit', 10: 'view', 11: 'view', 12: 'view', 13: 'view', 17: 'view', 19: 'edit', 20: 'view', 26: 'view', 27: 'edit', 28: 'edit', 29: 'view' })],
   ['Production', L({ 1: 'view', 9: 'view', 11: 'edit', 12: 'full', 13: 'full', 14: 'full', 15: 'full', 16: 'edit', 17: 'view', 21: 'full', 26: 'view', 27: 'edit', 28: 'view' })],
-  ['Stores & Purchase', L({ 1: 'view', 5: 'edit', 9: 'view', 10: 'edit', 12: 'view', 13: 'edit', 14: 'full', 15: 'full', 16: 'edit', 17: 'full', 18: 'full', 19: 'view', 20: 'view', 26: 'view', 27: 'edit', 28: 'view' })],
-  ['Service', L({ 1: 'view', 5: 'view', 6: 'edit', 11: 'full', 15: 'view', 17: 'view', 19: 'edit', 20: 'full', 21: 'view', 26: 'view', 27: 'edit', 28: 'view', 29: 'view' })],
-  ['HR', L({ 1: 'view', 5: 'view', 25: 'full', 26: 'view', 27: 'edit', 28: 'view' })],
+  ['Stores & Purchase', L({ 1: 'view', 4: 'edit', 9: 'view', 10: 'edit', 12: 'view', 13: 'edit', 14: 'full', 15: 'full', 16: 'edit', 17: 'full', 18: 'full', 19: 'view', 20: 'view', 26: 'view', 27: 'edit', 28: 'view' })],
+  ['Service', L({ 1: 'view', 4: 'view', 6: 'edit', 11: 'full', 15: 'view', 17: 'view', 19: 'edit', 20: 'full', 21: 'view', 26: 'view', 27: 'edit', 28: 'view', 29: 'view' })],
+  ['HR', L({ 1: 'view', 4: 'view', 25: 'full', 26: 'view', 27: 'edit', 28: 'view' })],
   ['Gate', L({ 1: 'view', 18: 'full' })],
   ['Customer', L({ 29: 'view' })],
 ]

@@ -1,0 +1,33 @@
+@import "tailwindcss" source("./");
+@custom-variant dark (&:where(.dark, .dark *));
+@theme inline {
+  --color-bg: var(--bg); --color-card: var(--card); --color-ink: var(--ink); --color-dim: var(--dim); --color-line: var(--line); --color-soft: var(--soft);
+  --color-brand: var(--brand); --color-teal: var(--teal); --color-side: var(--side); --color-good: var(--good); --color-warn: var(--warn); --color-bad: var(--bad);
+  --font-sans: "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", "Noto Sans Gujarati", "Noto Sans Devanagari", sans-serif;
+}
+:root { color-scheme: light; --bg: #f4f6f9; --card: #fff; --ink: #18222f; --dim: #5a6778; --line: #dfe4ea; --soft: #eef2f6; --brand: #1f3a5f; --teal: #216d8c; --side: #1f3a5f; --good: #0b6b2b; --warn: #8a5300; --bad: #b3261e; --good-bg: #e3f4e8; --warn-bg: #fdf0d9; --bad-bg: #fbe6e4; --teal-bg: #e2f0f6;
+  --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --grid: #e6e9ee }
+.dark { color-scheme: dark; --bg: #101418; --card: #191c20; --ink: #e8ecf0; --dim: #a0abb8; --line: #2d343c; --soft: #22272d; --brand: #8fb4e0; --teal: #6bbbdc; --side: #14263d; --good: #6fd08c; --warn: #f0b75a; --bad: #ff8f86; --good-bg: #17301f; --warn-bg: #362914; --bad-bg: #3a1d1b; --teal-bg: #142c37;
+  --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --grid: #2d343c }
+@layer base {
+  html, body, #root { height: 100% } body { background: var(--bg); color: var(--ink); font-size: 14px }
+  button { cursor: pointer } button:disabled { cursor: not-allowed; opacity: .55 }
+  :focus-visible { outline: 2px solid var(--teal); outline-offset: 1px }
+  h1 { font-size: 19px; font-weight: 650 } h2 { font-size: 15px; font-weight: 650 }
+}
+@layer components {
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 6px 12px; font-weight: 550; line-height: 20px; white-space: nowrap }
+  .btn:hover:not(:disabled) { background: var(--soft) }
+  .btn-main { background: #1f3a5f; border-color: #1f3a5f; color: #fff } .btn-main:hover:not(:disabled) { background: #2a4d7c }
+  .btn-bad { color: var(--bad) } .btn-icon { padding: 6px }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px }
+  .inp { width: 100%; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 6px; padding: 6px 9px; line-height: 20px; min-height: 34px }
+  .inp:read-only, .inp:disabled { background: var(--soft) } .inp[aria-invalid=true] { border-color: var(--bad) }
+  .tbl { width: 100%; border-collapse: collapse } .tbl th { text-align: left; font-weight: 600; color: var(--dim); background: var(--soft); padding: 7px 10px; white-space: nowrap; border-bottom: 1px solid var(--line) }
+  .tbl td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top } .tbl .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap } .tbl tr.go:hover { background: var(--soft); cursor: pointer }
+  .chip { display: inline-block; border-radius: 4px; padding: 1px 7px; font-size: 12px; font-weight: 600; background: var(--soft); color: var(--dim); white-space: nowrap }
+  .chip.good { background: var(--good-bg); color: var(--good) } .chip.warn { background: var(--warn-bg); color: var(--warn) } .chip.bad { background: var(--bad-bg); color: var(--bad) } .chip.teal { background: var(--teal-bg); color: var(--teal) }
+  .lnk { color: var(--teal); font-weight: 550; text-align: left } .lnk:hover { text-decoration: underline }
+}
+@media print { .noprint { display: none !important } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }

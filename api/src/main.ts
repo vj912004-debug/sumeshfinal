@@ -30,13 +30,13 @@ function secret() {
   if (process.env.APP_SECRET) return; if (process.env.NODE_ENV === 'production') throw new Error('APP_SECRET must be set in production')
   const f = 'data/app-secret'; mkdirSync('data', { recursive: true }); if (!existsSync(f)) writeFileSync(f, randomBytes(32).toString('hex'), { mode: 0o600 }); process.env.APP_SECRET = readFileSync(f, 'utf8').trim()
 }
-export async function boot(o: { memory?: boolean; port?: number; quiet?: boolean; jobs?: boolean } = {}) {
-  secret(); const db = await openDb({ memory: o.memory }); const first = await seed(o.quiet)
+export async function boot(o: { memory?: boolean; port?: number; quiet?: boolean; jobs?: boolean; before?: () => Promise<void> } = {}) {
+  secret(); const db = await openDb({ memory: o.memory }); const first = await seed(o.quiet); await o.before?.()
   const app = await NestFactory.create<NestExpressApplication>(App, { logger: ['error', 'warn'], bodyParser: false }); app.disable('x-powered-by'); if (process.env.TRUST_PROXY) app.set('trust proxy', +process.env.TRUST_PROXY || 1)
   app.use((q: Request, r: Response, next: NextFunction) => {
     r.setHeader('x-content-type-options', 'nosniff'); r.setHeader('referrer-policy', 'same-origin'); r.setHeader('x-frame-options', 'SAMEORIGIN'); r.setHeader('permissions-policy', 'camera=(self), geolocation=(self), microphone=()')
     r.setHeader('content-security-policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"); if ((process.env.PUBLIC_URL ?? '').startsWith('https:')) r.setHeader('strict-transport-security', 'max-age=31536000')
-    if (q.path.startsWith('/api/')) { r.setHeader('cache-control', 'no-store'); if (q.path !== '/api/health') try { limit('all:' + q.ip, 1200, 6e4) } catch { return void r.status(429).json({ message: 'Too many requests. Wait a minute.' }) }
+    if (q.path.startsWith('/api/')) { r.setHeader('cache-control', 'no-store'); if (q.path !== '/api/health') try { limit('all:' + (/erp_session=([\w-]{20,})/.exec(q.headers.cookie ?? '')?.[1] ?? q.ip), 1200, 6e4) } catch { return void r.status(429).json({ message: 'Too many requests. Wait a minute.' }) }
       // Browsers cannot send these content types across sites without asking first, so together with SameSite cookies this stops forged requests.
       if (!['GET', 'HEAD', 'OPTIONS'].includes(q.method) && +(q.headers['content-length'] ?? 0) > 0 && !/^application\/(json|octet-stream)/.test(q.headers['content-type'] ?? '')) return void r.status(415).json({ message: 'Unsupported content type' }) }
     next()
