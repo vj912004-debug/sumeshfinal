@@ -9,7 +9,7 @@ create table if not exists records (
   status text not null default 'active' check (status in ('active','draft','pending','submitted','cancelled')),
   data jsonb not null default '{}',
   rev int not null default 1,
-  created_by uuid, created_at timestamptz not null default now(),
+  created_by uuid, created_at timestamptz not null default clock_timestamp(),
   updated_by uuid, updated_at timestamptz not null default now()
 );
 create index if not exists records_type on records (doctype, company_id, date desc);
@@ -75,7 +75,7 @@ create table if not exists outbox (
 create table if not exists inbox (
   id uuid primary key default gen_random_uuid(), channel text not null, external_id text not null, thread_id text,
   from_addr text not null, from_name text, subject text, body text not null default '', at timestamptz not null, replied boolean not null default false,
-  party_id uuid, record_id uuid, class text, summary text, draft text, draft_id text, unique (channel, external_id)
+  party_id uuid, record_id uuid, class text, enquiry boolean, summary text, draft text, draft_id text, unique (channel, external_id)
 );
 create table if not exists notifications (id uuid primary key default gen_random_uuid(), key text unique, company_id uuid, module int not null default 1, user_id uuid, title text not null, detail text, link text, level text not null default 'info', created_at timestamptz not null default now());
 create table if not exists notification_reads (notification_id uuid references notifications(id) on delete cascade, user_id uuid, primary key (notification_id, user_id));

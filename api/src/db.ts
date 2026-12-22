@@ -1,10 +1,14 @@
 import { readdirSync, readFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { AsyncLocalStorage } from 'node:async_hooks'
 export interface Q { q<T = any>(sql: string, params?: unknown[]): Promise<T[]>; one<T = any>(sql: string, params?: unknown[]): Promise<T | undefined> }
 export interface Db extends Q { tx<T>(userId: string | null, fn: (t: Q) => Promise<T>): Promise<T>; close(): Promise<void>; kind: string }
 const wrap = (run: (s: string, p?: unknown[]) => Promise<any[]>): Q => ({ q: (s, p) => run(s, p), one: async (s, p) => (await run(s, p))[0] })
 const setUser = "select set_config('app.user', $1, true)"
 export let db: Db
+/** The embedded database has one connection: asking it for more while a transaction is open would wait for ever, so that is an error. */
+const inside = new AsyncLocalStorage<{ open: boolean }>()
+const free = () => { if (inside.getStore()?.open) throw new Error('The database was used outside its open transaction') }
 
 /** DATABASE_URL set -> PostgreSQL / Supabase. Otherwise an embedded PostgreSQL stored in ./data (or memory for tests). */
 export async function openDb(opts: { memory?: boolean } = {}): Promise<Db> {
@@ -23,8 +27,8 @@ export async function openDb(opts: { memory?: boolean } = {}): Promise<Db> {
     const { PGlite } = await import('@electric-sql/pglite')
     if (!opts.memory) mkdirSync('data', { recursive: true })
     const lite = opts.memory ? new PGlite() : new PGlite(process.env.PGLITE_DIR ?? 'data/pg')
-    const base = wrap(async (s, p) => (await lite.query(s, p as any[])).rows as any[])
-    db = { ...base, kind: 'Embedded PostgreSQL', close: () => lite.close(), tx: (u, fn) => lite.transaction(async t => { await t.query(setUser, [u ?? '']); return fn(wrap(async (s, p) => (await t.query(s, p as any[])).rows as any[])) }) as Promise<any> }
+    const base = wrap(async (s, p) => { free(); return (await lite.query(s, p as any[])).rows as any[] })
+    db = { ...base, kind: 'Embedded PostgreSQL', close: () => lite.close(), async tx(u, fn) { free(); return lite.transaction(t => { const s = { open: true }; return inside.run(s, async () => { try { await t.query(setUser, [u ?? '']); return await fn(wrap(async (q, p) => (await t.query(q, p as any[])).rows as any[])) } finally { s.open = false } }) }) as Promise<any> } }
     await migrate(s => lite.exec(s)); return db
   }
   await migrate(s => db.q(s)); return db

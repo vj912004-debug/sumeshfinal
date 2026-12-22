@@ -34,7 +34,8 @@ export function DocList({ type }: { type: string }) {
   </Page>
 }
 
-const blank = (def: DocDef, where: Row): Row => { const d: Row = { ...where }; if (def.kind !== 'master') d.date = useApp.getState().me!.today; for (const f of def.fields) if (f.key === 'pos') d.pos = undefined; else if (f.key === 'status' && f.options) d.status ??= f.options[0]; else if (f.key === 'priority' && f.options?.includes('Normal')) d.priority = 'Normal'; else if (f.key === 'active' && f.type === 'bool') d.active = true; for (const l of def.lines) d[l.key] = l.min ? [{}] : []; return d }
+const blank = (def: DocDef, where: Row): Row => { const d: Row = { ...where }; if (def.kind !== 'master') d.date = useApp.getState().me!.today; for (const f of def.fields) if (f.key === 'pos') d.pos = undefined; else if (f.key === 'status' && f.options) d.status ??= f.options[0]; else if (f.key === 'priority' && f.options?.includes('Normal')) d.priority = 'Normal'; else if (f.key === 'active' && f.type === 'bool') d.active = true; def.lines.forEach((l, i) => (d[l.key] = l.min || !i ? [{}] : [])); return d }
+const filled = (x: Row) => Object.values(x).some(v => v !== undefined && v !== null && v !== '' && v !== 0 && v !== false)
 export function DocForm({ type, id }: { type: string; id?: string }) {
   const q = useQuery({ queryKey: ['doc', id], queryFn: () => api('doc/' + id), enabled: !!id, staleTime: 0 }), loc = useLocation()
   if (id) return q.isPending ? <Busy /> : q.isError ? <Oops e={q.error} retry={() => q.refetch()} /> : <Form key={q.data.id + ':' + q.data.rev + q.data.status} type={type} rec={q.data} reload={() => q.refetch()} />
@@ -59,6 +60,8 @@ function Form({ type, rec, start, reload }: { type: string; rec?: Row; start?: R
   }
   const load = (k: string) => run(async () => { const r = await api(`load/${def.key}/${k}`, { body: d }), { _labels, _message, ...f } = r; setL(x => ({ ...x, ..._labels })); if (_message) toast(_message); if (Object.keys(f).length) set(f) })
   const save = async (after?: 'submit' | 'new') => {
+    // Blank lines left at the bottom of a table are not part of the document.
+    const d: Row = { ...latest.current }; for (const l of def.lines) { const keep = (d[l.key] ?? []).filter(filled); d[l.key] = keep.length || !l.min ? keep : d[l.key] }; setD(d)
     const problems = validate(def.key, d, features); setE(Object.fromEntries(problems.map(p => [p.field, p.message]))); if (problems.length) { toast(problems[0].message, true); setTimeout(() => (document.querySelector('[aria-invalid=true]') as HTMLElement)?.focus()); return }
     setBusy(true); try {
       const saved = rec ? await api(`docs/${def.key}/${rec.id}`, { method: 'PUT', body: { ...d, _rev: rec.rev } }) : await saveNew(type, d, key.current); done.current = true; setDirty(false)

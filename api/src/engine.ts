@@ -1,7 +1,7 @@
 import { DOCS, ALIAS, VLINK } from '../../shared/docs.ts'
 import { calc, docTotal, n, r2, validate, type Row } from '../../shared/calc.ts'
 import type { DocDef, Field } from '../../shared/dsl.ts'
-import { Fail, NIL, can, features, fyOf, isAdmin, need, setting, today, type Ctx, type User } from './core.ts'
+import { Fail, NIL, addDays, can, features, fyOf, isAdmin, need, setting, today, type Ctx, type User } from './core.ts'
 import { post, unpost, sys, BILLS_SQL, type Rec } from './posting.ts'
 import { afterCancel, afterSave, afterSubmit, beforeSubmit, events } from './hooks.ts'
 import { runLoader } from './loaders.ts'
@@ -142,6 +142,7 @@ export async function submit(c: Ctx, id: string, approving = false): Promise<{ r
     return { rec: await get(c, id), warnings: [], pending: `Sent to ${role} for approval` }
   }
   const warnings = await beforeSubmit(c, r)
+  if (def.fields.some(f => f.key === 'due_date') && !r.data.due_date && n(r.data.credit_days)) await patch(c, id, { due_date: addDays(r.data.bill_date || r.date, n(r.data.credit_days)) })
   const no = r.no ?? (await nextNo(c, def, r.fy))
   const party = def.titleField && DOCS[r.doctype].fields.find(f => f.key === def.titleField)?.type !== 'link' ? r.title : r.title || no
   const rec = (await c.t.one(`update records set status='submitted', no=$2, title=$3, rev=rev+1, updated_by=$4, updated_at=now() where id=$1 returning ${COLS}`, [id, no, party, c.user.id || null]))!
