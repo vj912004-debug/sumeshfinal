@@ -19,7 +19,7 @@ export async function start(withDemo = true) {
     let cookie = ''
     const f = async (m: string, p: string, b?: any, h: Row = {}) => { const raw = Buffer.isBuffer(b), r = await fetch(`http://127.0.0.1:${s.port}/api/${p}`, { method: m, headers: { cookie, 'x-company': company, ...(b !== undefined ? { 'content-type': raw ? 'application/octet-stream' : 'application/json' } : {}), ...h }, body: b === undefined ? undefined : raw ? new Uint8Array(b) : JSON.stringify(b) }), c = r.headers.get('set-cookie'); if (c) cookie = c.split(';')[0]; const buf = Buffer.from(await r.arrayBuffer()), t = r.headers.get('content-type') ?? ''; return { s: r.status, h: r.headers, b: (t.includes('json') && !r.headers.get('content-disposition') ? JSON.parse(buf.toString() || 'null') : buf) as any } }
     if (email) { const r = await f('POST', 'auth/login', { email, password: PW }); if (r.s >= 300) throw new Error('login failed: ' + JSON.stringify(r.b)) }
-    return f
+    return Object.assign(f, { raw: (p: string) => fetch(`http://127.0.0.1:${s.port}/api/${p}`, { headers: { cookie } }) })
   }
   const user = async (email: string, role: string, o: { emp?: string; cust?: string; companies?: string[] } = {}) => { await db.q('insert into users(email,name,role,companies,password,employee_id,customer_id,must_change) values ($1,$2,$3,$4::uuid[],$5,$6,$7,false)', [email, role + ' user', role, o.companies ?? [co], await hash(PW), o.emp ?? null, o.cust ?? null]); return client(email, (o.companies ?? [co])[0]) }
   return { s, db, co, cos, x, C, make, next, load, gl, led, one, client, user, E, core, DOCS, close: () => s.close() }

@@ -93,7 +93,7 @@ export async function queueTask(c: Ctx, id: string, use = 'Task Assignment'): Pr
 
 // ================= Google / Microsoft =================
 const G = { auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', scope: 'openid email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events' }
-const MS = (t: string) => ({ auth: `https://login.microsoftonline.com/${encodeURIComponent(t || 'common')}/oauth2/v2.0/authorize`, token: `https://login.microsoftonline.com/${encodeURIComponent(t || 'common')}/oauth2/v2.0/token`, scope: 'offline_access User.Read Mail.ReadWrite Mail.Send' })
+const MS = (t: string) => ({ auth: `https://login.microsoftonline.com/${encodeURIComponent(t || 'common')}/oauth2/v2.0/authorize`, token: `https://login.microsoftonline.com/${encodeURIComponent(t || 'common')}/oauth2/v2.0/token`, scope: 'offline_access User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite' })
 const KEYS = { google: 'gmail_connect', ms: 'outlook_microsoft_365' } as const
 const conf = (k: 'google' | 'ms', s: Row) => (k === 'google' ? G : MS(s.tenant))
 export async function oauthUrl(k: 'google' | 'ms', user: User) {
@@ -120,39 +120,75 @@ export function mime(o: { from?: string; to: string; subject: string; body: stri
   const head = [o.from && `From: ${enc(o.from)}`, `To: ${one(o.to)}`, o.replyTo && `Reply-To: ${one(o.replyTo)}`, `Subject: ${enc(o.subject)}`, o.reply && `In-Reply-To: ${one(o.reply)}`, o.reply && `References: ${one(o.reply)}`, 'MIME-Version: 1.0', `Content-Type: multipart/mixed; boundary="${b}"`].filter(Boolean).join('\r\n')
   return Buffer.from(`${head}\r\n\r\n--${b}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap(Buffer.from(o.body))}\r\n${o.file ? `--${b}\r\nContent-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="${o.file.name.replace(/[^\w.-]/g, '_')}"\r\n\r\n${wrap(Buffer.from(o.file.data))}\r\n` : ''}--${b}--`).toString('base64url')
 }
+const MG = 'https://graph.microsoft.com/v1.0/me/', FIXED = { prefer: 'IdType="ImmutableId", outlook.body-content-type="text"' }
 const GM = 'https://gmail.googleapis.com/gmail/v1/users/me/'
 async function sendEmail(user: User, company: string, m: Row): Promise<string | undefined> {
   const s = await setting(db, NIL, 'email_whatsapp_settings'), file = m.attach_record_id ? await pdf(user, company, m.attach_record_id) : undefined
-  if (s.email_via === 'Outlook / Microsoft 365') { const h = await bearer('ms'); await call('Outlook', 'https://graph.microsoft.com/v1.0/me/sendMail', json({ message: { subject: m.subject ?? '', body: { contentType: 'Text', content: m.body }, toRecipients: [{ emailAddress: { address: m.to_addr } }], attachments: file ? [{ '@odata.type': '#microsoft.graph.fileAttachment', name: file.name, contentType: 'application/pdf', contentBytes: Buffer.from(file.data).toString('base64') }] : [] } }, h), 'text'); return }
-  const h = await bearer('google'), box = m.params?.[0]?.startsWith?.('inbox:') ? await db.one('select * from inbox where id=$1', [m.params[0].slice(6)]) : undefined
+  const box = m.params?.[0]?.startsWith?.('inbox:') ? await db.one('select * from inbox where id=$1', [m.params[0].slice(6)]) : undefined
+  if (box?.channel === 'Outlook') { // the answer leaves from the mailbox that received the question
+    const id = await outlookDraft(box, m.body, m.subject, m.to_addr), h = { ...(await bearer('ms')), ...FIXED }
+    if (file) await call('Outlook', `${MG}messages/${id}/attachments`, json({ '@odata.type': '#microsoft.graph.fileAttachment', name: file.name, contentType: 'application/pdf', contentBytes: Buffer.from(file.data).toString('base64') }, h))
+    await call('Outlook', `${MG}messages/${id}/send`, { method: 'POST', headers: h }, 'text'); await db.q('update inbox set replied=true where id=$1', [box.id]); return id
+  }
+  if (s.email_via === 'Outlook / Microsoft 365' && box?.channel !== 'Gmail') { const h = await bearer('ms'); await call('Outlook', 'https://graph.microsoft.com/v1.0/me/sendMail', json({ message: { subject: m.subject ?? '', body: { contentType: 'Text', content: m.body }, toRecipients: [{ emailAddress: { address: m.to_addr } }], attachments: file ? [{ '@odata.type': '#microsoft.graph.fileAttachment', name: file.name, contentType: 'application/pdf', contentBytes: Buffer.from(file.data).toString('base64') }] : [] } }, h), 'text'); return }
+  const h = await bearer('google')
   if (box?.draft_id) { const r = await call('Gmail', GM + 'drafts/send', json({ id: box.draft_id, message: { raw: mime({ to: m.to_addr, subject: m.subject ?? '', body: m.body, reply: box.external_id }), threadId: box.thread_id } }, h)); await db.q('update inbox set replied=true where id=$1', [box.id]); return r.id }
   const r = await call('Gmail', GM + 'messages/send', json({ raw: mime({ to: m.to_addr, subject: m.subject ?? '', body: m.body, file, replyTo: s.reply_to, reply: box?.external_id }), threadId: box?.thread_id }, h)); if (box) await db.q('update inbox set replied=true where id=$1', [box.id]); return r.id
+}
+/** Makes the reply draft in Outlook, or changes the one already there. */
+async function outlookDraft(b: Row, body: string, subject?: string, to?: string): Promise<string> {
+  const h = { ...(await bearer('ms')), ...FIXED }, id = b.draft_id ?? (await call('Outlook', `${MG}messages/${encodeURIComponent(b.external_id)}/createReply`, json({}, h))).id
+  await call('Outlook', `${MG}messages/${id}`, { ...json({ body: { contentType: 'Text', content: body }, ...(subject ? { subject } : {}), ...(to ? { toRecipients: [{ emailAddress: { address: to } }] } : {}) }, h), method: 'PATCH' })
+  if (!b.draft_id && b.id) await db.q('update inbox set draft_id=$2 where id=$1', [b.id, id]); return id
 }
 export async function saveDraft(id: string, body: string) {
   const b = await db.one('select * from inbox where id=$1', [id]); if (!b) throw new Fail('Not found', 404); let draft_id = b.draft_id
   if (b.channel === 'Gmail') { const h = await bearer('google'), msg = { message: { raw: mime({ to: b.from_addr, subject: /^re:/i.test(b.subject ?? '') ? b.subject : 'Re: ' + (b.subject ?? ''), body, reply: b.external_id }), threadId: b.thread_id } }; const r = await call('Gmail', GM + 'drafts' + (draft_id ? '/' + draft_id : ''), { ...json(msg, h), method: draft_id ? 'PUT' : 'POST' }); draft_id = r.id }
+  if (b.channel === 'Outlook') draft_id = await outlookDraft(b, body)
   await db.q('update inbox set draft=$2, draft_id=$3 where id=$1', [id, body, draft_id ?? null])
 }
 const b64 = (s?: string) => (s ? Buffer.from(s, 'base64url').toString('utf8') : '')
 function textOf(p: any): string { if (!p) return ''; if (p.mimeType === 'text/plain') return b64(p.body?.data); const kids = (p.parts ?? []).map(textOf).filter(Boolean); if (kids.length) return kids[0]; return p.mimeType === 'text/html' ? b64(p.body?.data).replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ') : '' }
-/** Pulls the last week of Gmail threads; the newest message decides whether a thread still waits for us. */
+const partyOf = async (addr: string) => (await db.one("select id from records where doctype in ('customer','supplier','lead','contact_persons') and lower(data->>'email')=$1 limit 1", [addr]))?.id ?? null
+export async function mailBoxes() { return { google: !!(await setting(db, NIL, KEYS.google))._token, ms: !!(await setting(db, NIL, KEYS.ms))._token } }
+/** Reads every connected mailbox. One that fails does not stop the other. */
 export async function syncMail() {
+  const on = await mailBoxes(); if (!on.google && !on.ms) throw new Fail('Connect Gmail or Outlook first'); let added = 0; const bad: unknown[] = []
+  for (const f of [on.google && syncGmail, on.ms && syncOutlook]) if (f) try { added += await f() } catch (e) { bad.push(e) }
+  if (bad.length === +on.google + +on.ms) throw bad[0]; return added
+}
+async function syncOutlook() {
+  const h = { ...(await bearer('ms')), ...FIXED }, since = new Date(Date.now() - 7 * 864e5).toISOString(), me = String((await setting(db, NIL, KEYS.ms)).account).toLowerCase(); let added = 0
+  const read = async (first: string) => { const all: any[] = []; for (let u: string | undefined = first, i = 0; u && i < 5; i++) { const r: any = await call('Outlook', u, { headers: h }); all.push(...(r.value ?? [])); u = r['@odata.nextLink']; if (u && !u.startsWith(MG.slice(0, 32))) break } return all }
+  const got = await read(MG + 'mailFolders/inbox/messages?' + new URLSearchParams({ $filter: `receivedDateTime ge ${since}`, $orderby: 'receivedDateTime desc', $top: '50', $select: 'id,conversationId,subject,from,receivedDateTime,body' }))
+  const sent = new Map<string, string>(); for (const m of await read(MG + 'mailFolders/sentitems/messages?' + new URLSearchParams({ $filter: `sentDateTime ge ${since}`, $orderby: 'sentDateTime desc', $top: '50', $select: 'conversationId,sentDateTime' }))) if (!sent.has(m.conversationId)) sent.set(m.conversationId, m.sentDateTime)
+  const seen = new Set<string>()
+  for (const m of got) {
+    if (seen.has(m.conversationId)) continue; seen.add(m.conversationId); const addr = String(m.from?.emailAddress?.address ?? '').toLowerCase(); if (!addr || addr === me) continue
+    if ((sent.get(m.conversationId) ?? '') > m.receivedDateTime) { await db.q("update inbox set replied=true where channel='Outlook' and thread_id=$1", [m.conversationId]); continue }
+    if (await db.one("insert into inbox(channel,external_id,thread_id,from_addr,from_name,subject,body,at,party_id) values ('Outlook',$1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing returning id", [m.id, m.conversationId, addr, m.from.emailAddress.name || addr, m.subject ?? '', String(m.body?.content ?? '').slice(0, 20000), m.receivedDateTime, await partyOf(addr)])) added++
+  }
+  return added
+}
+/** Pulls the last week of Gmail threads; the newest message decides whether a thread still waits for us. */
+async function syncGmail() {
   const h = await bearer('google'), me = (await setting(db, NIL, KEYS.google)).account, l = await call('Gmail', GM + 'threads?maxResults=100&q=' + encodeURIComponent('in:inbox newer_than:7d'), { headers: h }); let added = 0
   for (const t of l.threads ?? []) {
     const th = await call('Gmail', `${GM}threads/${t.id}?format=full`, { headers: h }), msgs = (th.messages ?? []).filter((m: any) => !m.labelIds?.includes('DRAFT')), last = msgs.at(-1); if (!last) continue
     const H = (m: any, k: string) => m.payload.headers.find((x: any) => x.name.toLowerCase() === k)?.value ?? '', from = H(last, 'from'), addr = (/<([^>]+)>/.exec(from)?.[1] ?? from).toLowerCase().trim()
     if (addr === String(me).toLowerCase()) { await db.q("update inbox set replied=true where channel='Gmail' and thread_id=$1", [t.id]); continue }
-    const party = await db.one("select id from records where doctype in ('customer','supplier','lead','contact_persons') and lower(data->>'email')=$1 limit 1", [addr])
-    const r = await db.one("insert into inbox(channel,external_id,thread_id,from_addr,from_name,subject,body,at,party_id) values ('Gmail',$1,$2,$3,$4,$5,$6,to_timestamp($7),$8) on conflict do nothing returning id", [H(last, 'message-id') || last.id, t.id, addr, from.replace(/<.*/, '').replace(/"/g, '').trim() || addr, H(last, 'subject'), textOf(last.payload).slice(0, 20000), +last.internalDate / 1000, party?.id ?? null]); if (r) added++
+    const r = await db.one("insert into inbox(channel,external_id,thread_id,from_addr,from_name,subject,body,at,party_id) values ('Gmail',$1,$2,$3,$4,$5,$6,to_timestamp($7),$8) on conflict do nothing returning id", [H(last, 'message-id') || last.id, t.id, addr, from.replace(/<.*/, '').replace(/"/g, '').trim() || addr, H(last, 'subject'), textOf(last.payload).slice(0, 20000), +last.internalDate / 1000, await partyOf(addr)]); if (r) added++
   }
   return added
 }
 export async function syncCalendar(company: string) {
-  const s = await setting(db, NIL, 'google_calendar_sync'); if (!s.enabled) throw new Fail('Calendar sync is switched off'); const h = await bearer('google'), url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(s.calendar_id || 'primary')}/events`, types = [s.follow_ups && 'follow_up', s.visits && 'engineer_schedule', s.tasks && 'meeting_task'].filter(Boolean); let k = 0
+  const s = await setting(db, NIL, 'google_calendar_sync'); if (!s.enabled) throw new Fail('Calendar sync is switched off'); const ms = s.provider === 'Outlook Calendar', ID = ms ? '_mcal' : '_gcal', SIG = ms ? '_msig' : '_gsig', h = await bearer(ms ? 'ms' : 'google'), url = ms ? MG + 'events' : `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(s.calendar_id || 'primary')}/events`, types = [s.follow_ups && 'follow_up', s.visits && 'engineer_schedule', s.tasks && 'meeting_task'].filter(Boolean); let k = 0
   for (const r of await db.q("select r.id,r.no,r.doctype,r.data,c.title cust from records r left join records c on c.id=(r.data->>'customer_id')::uuid where r.company_id=$1 and r.doctype=any($2::text[]) and r.data->>'due'>=$3 and coalesce(r.data->>'status','Open') not in ('Done','Cancelled')", [company, types, addDays(today(), -1)])) {
-    const d = r.data, sum = [d.subject ?? d.purpose ?? 'Site visit', r.cust].filter(Boolean).join(' – '), sig = `${d.due}|${d.time ?? ''}|${sum}`; if (d._gsig === sig) continue
+    const d = r.data, sum = [d.subject ?? d.purpose ?? 'Site visit', r.cust].filter(Boolean).join(' – '), sig = `${d.due}|${d.time ?? ''}|${sum}`; if (d[SIG] === sig) continue
     const at = d.time ? { start: { dateTime: `${d.due}T${d.time}:00+05:30` }, end: { dateTime: new Date(Date.parse(`${d.due}T${d.time}:00+05:30`) + 36e5).toISOString() } } : { start: { date: d.due }, end: { date: addDays(d.due, 1) } }
-    const e = await call('Google Calendar', d._gcal ? `${url}/${d._gcal}` : url, { ...json({ summary: sum, description: `${r.no} ${d.site ?? ''} ${d.details ?? d.remarks ?? ''}`, ...at }, h), method: d._gcal ? 'PUT' : 'POST' }); await run(systemUser, company, c => patch(c, r.id, { _gcal: e.id, _gsig: sig })); k++
+    const about = `${r.no} ${d.site ?? ''} ${d.details ?? d.remarks ?? ''}`, zone = (x: string) => ({ dateTime: x, timeZone: 'India Standard Time' }), end = d.time ? new Date(Date.parse(`${d.due}T${d.time}:00Z`) + 36e5).toISOString().slice(0, 19) : `${addDays(d.due, 1)}T00:00:00`
+    const body = ms ? { subject: sum, body: { contentType: 'text', content: about }, isAllDay: !d.time, start: zone(`${d.due}T${d.time ?? '00:00'}:00`), end: zone(end) } : { summary: sum, description: about, ...at }
+    const e = await call(ms ? 'Outlook Calendar' : 'Google Calendar', d[ID] ? `${url}/${d[ID]}` : url, { ...json(body, h), method: d[ID] ? (ms ? 'PATCH' : 'PUT') : 'POST' }); await run(systemUser, company, c => patch(c, r.id, { [ID]: e.id, [SIG]: sig })); k++
   } return k
 }
 

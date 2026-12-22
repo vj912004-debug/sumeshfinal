@@ -14,5 +14,8 @@ if [ -n "${DATABASE_URL:-}" ]; then pg_dump --format=custom --no-owner "$DATABAS
 else docker compose exec -T db pg_dump -U erp --format=custom --no-owner erp > "$file.part"; fi
 [ -s "$file.part" ] || { echo "Backup is empty" >&2; exit 1; }
 mv "$file.part" "$file"
+# Off-site copy: set up a remote with "rclone config", then BACKUP_REMOTE=name:folder in .env
+remote=${BACKUP_REMOTE:-$(sed -n 's/^BACKUP_REMOTE=//p' .env 2>/dev/null | tail -1)}
+[ -z "$remote" ] || rclone copy "$file" "$remote"
 find backups -name 'erp-*.dump' -mtime +30 -delete
 echo "Saved $file"

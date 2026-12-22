@@ -40,6 +40,11 @@ function Shell() {
   useEffect(() => { const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFind(true) } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k) }, [])
   const [net, setNet] = useState(navigator.onLine); useEffect(() => { const f = () => setNet(navigator.onLine); addEventListener('online', f); addEventListener('offline', f); return () => { removeEventListener('online', f); removeEventListener('offline', f) } }, [])
   const notes = useQuery({ queryKey: ['notes', company], queryFn: () => api('notifications'), refetchInterval: 120_000 }), unread = (notes.data ?? []).filter((n: any) => !n.read)
+  useEffect(() => { // the server says "something changed"; dashboards, alerts and queues then load again
+    let t: ReturnType<typeof setTimeout> | undefined; const s = new EventSource('/api/live')
+    s.onmessage = () => { t ??= setTimeout(() => { t = undefined; qc.invalidateQueries({ predicate: q => { const [k, u] = q.queryKey as string[]; return k === 'dash' || k === 'notes' || (k === 'get' && /^(inbox|outbox|approvals)/.test(String(u))) } }) }, 1500) }
+    return () => { clearTimeout(t); s.close() }
+  }, [])
   const pickCompany = async (id: string) => { remember('company', id); useApp.setState({ company: id }); await loadMe(); qc.clear() }
   return <div className="flex h-full">
     {nav && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setNav(false)} />}

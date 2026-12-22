@@ -18,6 +18,7 @@ services:
       ADMIN_EMAIL: "${ADMIN_EMAIL:-}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      SENTRY_DSN: "${SENTRY_DSN:-}"
       TRUST_PROXY: "1"
     security_opt: ["no-new-privileges:true"]
   nginx:
@@ -25,7 +26,7 @@ services:
     restart: unless-stopped
     depends_on: [erp]
     ports: ["80:80", "443:443"]
-    volumes: ["./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./deploy/certs:/etc/nginx/certs:ro"]
+    volumes: ["./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./deploy/certs:/etc/nginx/certs:ro", "./deploy/acme:/var/www/acme:ro"]
   n8n: # Optional workflow tool: docker compose --profile n8n up -d
     profiles: [n8n]
     image: docker.n8n.io/n8nio/n8n
@@ -33,4 +34,10 @@ services:
     environment: { GENERIC_TIMEZONE: Asia/Kolkata, TZ: Asia/Kolkata }
     ports: ["127.0.0.1:5678:5678"]
     volumes: ["n8n:/home/node/.n8n"]
-volumes: { db: {}, n8n: {} }
+  kuma: # Optional uptime monitor: docker compose --profile monitor up -d
+    profiles: [monitor]
+    image: louislam/uptime-kuma:1
+    restart: unless-stopped
+    ports: ["127.0.0.1:3001:3001"]
+    volumes: ["kuma:/app/data"]
+volumes: { db: {}, n8n: {}, kuma: {} }

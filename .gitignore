@@ -10,3 +10,4 @@ backups
 deploy/certs/*
 !deploy/certs/.gitkeep
 playwright/.cache
+deploy/acme

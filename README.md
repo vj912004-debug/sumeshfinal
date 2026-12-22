@@ -23,7 +23,7 @@ npm run dev
 ## Put it on a server
 
 1. Copy `.env.example` to `.env` and fill it. Keep a safe copy of `APP_SECRET`: saved API keys open only with it.
-2. Put the HTTPS certificate in `deploy/certs` as `fullchain.pem` and `privkey.pem`.
+2. Point your domain at the server, open ports 80 and 443, then get a free Let's Encrypt certificate with `sh deploy/ssl.sh erp.example.com you@example.com`. Add `sh deploy/ssl.sh renew` to a weekly cron. (Or put your own `fullchain.pem` and `privkey.pem` in `deploy/certs`.)
 3. Start:
 
 ```bash
@@ -36,7 +36,9 @@ docker compose up -d --build
 docker compose logs erp
 ```
 
-5. Add `deploy/backup.sh` to cron and copy the backups to another place.
+5. Add `deploy/backup.sh` to a nightly cron. Set `BACKUP_REMOTE` (an rclone remote) so each backup is also copied off-site.
+6. Optional: `docker compose --profile monitor up -d` starts Uptime Kuma on port 3001 of the server itself; let it watch `<PUBLIC_URL>/api/health`. Set `SENTRY_DSN` for error tracking; only the error type and code position are sent, never business data.
+7. Optional: the GitHub action *Deploy* updates the server when you press Run. It needs the repository secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PATH`, `DEPLOY_KEY` and `DEPLOY_HOST_KEY` (the line from `ssh-keyscan`, checked by you).
 
 **Supabase:** put its connection string in `DATABASE_URL`. The ERP creates its own tables from `supabase/migrations`. Row level security is on with no public rules, so the tables cannot be read with the Supabase anon key; only this server reaches them.
 
@@ -57,7 +59,7 @@ Each works only after its account details are entered in the ERP. Until then the
 |---|---|---|
 | Claude | API Key Management | API key from the Claude Console |
 | Gmail, Calendar | Gmail Connect | Google Cloud OAuth client; redirect `<PUBLIC_URL>/api/oauth/google` |
-| Outlook | Outlook / Microsoft 365 | Microsoft Entra app; redirect `<PUBLIC_URL>/api/oauth/ms` |
+| Outlook mail and calendar | Outlook / Microsoft 365 | Microsoft Entra app with Mail.ReadWrite, Mail.Send, Calendars.ReadWrite; redirect `<PUBLIC_URL>/api/oauth/ms` |
 | WhatsApp | Business Number Setup | Meta WhatsApp Cloud API; webhook `<PUBLIC_URL>/api/hooks/whatsapp` |
 | E-invoice, e-way bill | E-Invoice / E-Way Bill Settings | A GSP. Without one: download JSON, upload on the portal, enter the number |
 | IndiaMART, TradeIndia | Portal Lead Auto-Capture | CRM keys from their seller panels |
@@ -83,7 +85,10 @@ These figures are editable masters, filled with what was generally known for FY 
 | Supabase Auth and Storage | Own login (scrypt, lockout, two-step) and files inside PostgreSQL | Works the same on Supabase and on your own server, and one backup holds everything |
 | pg_cron | Scheduler inside the server | No database extension needed |
 | shadcn/ui, TanStack Table, React Hook Form | Own small components with the same look; forms are generated from one definition file | 331 screens share one tested form |
-| Built-in backups of all versions | Backup download, restore, `deploy/backup.sh` | Off-site copy must be arranged by you |
+| Supabase Realtime | Server-sent "something changed" signal; screens then reload their own figures | Same effect, on any PostgreSQL |
+| Row level security rules per role | Database closed to everyone but the server; role and company checks are made in the server | One place for all rights |
+| NIC e-way bill API directly | Through the GSP, or JSON upload by hand | One account for both services |
+| TDS/TCS forms 26Q, 24Q, 27Q, 27EQ, 16, 16A | Figures as reports and Excel, not the .fvu file | The .fvu file comes only from the government's own utility |
 
 ## For developers
 

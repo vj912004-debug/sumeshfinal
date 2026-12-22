@@ -3,14 +3,16 @@ import { db } from './db.ts'
 import { NIL, log, nowIst, setting, systemUser, today } from './core.ts'
 import { events } from './hooks.ts'
 import { mapTo, get, save } from './engine.ts'
+import { changed } from './live.ts'
+import { report } from './errors.ts'
 import { notify } from './tools.ts'
 import { digest, summary } from './ai.ts'
-import { prepareReminders, pullLeads, queueTask, run, syncCalendar, syncMail, webhook } from './comms.ts'
+import { mailBoxes, prepareReminders, pullLeads, queueTask, run, syncCalendar, syncMail, webhook } from './comms.ts'
 
 /** The primary key on job_runs lets only one server process take each slot. */
 async function once(name: string, slot: string, fn: () => Promise<unknown>) {
   if (!(await db.q('insert into job_runs(name,slot) values ($1,$2) on conflict do nothing returning name', [name, slot])).length) return
-  try { await fn() } catch (e: any) { await log('api', 'Schedule: ' + name, 'error', e?.message ?? String(e)).catch(() => {}) }
+  try { await fn(); changed() } catch (e: any) { report(e); await log('api', 'Schedule: ' + name, 'error', e?.message ?? String(e)).catch(() => {}) }
 }
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 export async function taskReminders(company: string) {
@@ -30,7 +32,7 @@ export async function tick() {
   const T = await setting(db, NIL, 'auto_reminder_for_pending_tasks'); if (T.enabled && after(T.at, '10:00')) for (const c of comps) await once('task reminders ' + c, day, () => taskReminders(c))
   if (after('07:00')) for (const c of comps) { await once('notifications ' + c, day, () => run(systemUser, c, notify)); await once('rental drafts ' + c, day, () => rentalDrafts(c)); await once('reminders ' + c, day, () => prepareReminders(c)) }
   const P = await setting(db, NIL, 'portal_lead_auto_capture'); if (P.indiamart_on || P.tradeindia_on) { const ev = Math.max(5, n(P.every_minutes) || 15); await once('portal leads', `${day} ${Math.floor(min / ev)}/${ev}`, () => pullLeads(comps[0])) }
-  if ((await setting(db, NIL, 'gmail_connect'))._token) await once('mail sync', `${day} ${Math.floor(min / 15)}`, syncMail)
+  const box = await mailBoxes(); if (box.google || box.ms) await once('mail sync', `${day} ${Math.floor(min / 15)}`, syncMail)
   if ((await setting(db, NIL, 'google_calendar_sync')).enabled) await once('calendar', `${day} ${Math.floor(min / 30)}`, async () => { for (const c of comps) await syncCalendar(c) })
   if (hm.startsWith('02:')) await once('cleanup', day, async () => { await db.q("delete from job_runs where at<now()-interval '40 days'"); await db.q('delete from sessions where expires_at<now()'); await db.q("delete from logs where kind='api' and at<now()-interval '180 days'") })
 }

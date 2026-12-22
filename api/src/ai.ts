@@ -91,11 +91,11 @@ summary: one plain line. is_enquiry: true when someone asks to buy, rent or get 
 }
 export async function digest(company: string) {
   const s = await setting(db, NIL, 'pending_mail_digest'); await syncMail()
-  const rows = await db.q("select id,from_name,class,summary from inbox where channel='Gmail' and not replied and at < now() - make_interval(hours => $1) and at > now() - interval '14 days' order by at limit 60", [+s.waiting_hours || 24]); const out: Row[] = []
+  const rows = await db.q("select id,from_name,class,summary from inbox where channel in ('Gmail','Outlook') and not replied and at < now() - make_interval(hours => $1) and at > now() - interval '14 days' order by at limit 60", [+s.waiting_hours || 24]); const out: Row[] = []
   for (const r of rows) { const c = r.class ? { urgency: r.class, summary: r.summary } : await classify(r.id, !!s.drafts); if (c.urgency !== 'ignore') out.push({ ...c, from: r.from_name }) }
   out.sort((a, b) => (a.urgency === 'urgent' ? 0 : 1) - (b.urgency === 'urgent' ? 0 : 1))
   const text = out.length ? `Pending mail, ${today().split('-').reverse().join('-')}\n` + out.map(o => `${o.urgency === 'urgent' ? '🔴' : '•'} ${o.from}: ${o.summary}`).join('\n') : 'No mail is waiting for a reply.'
-  await log('digest', 'Gmail', 'ok', text, null, { company })
+  await log('digest', 'Mail', 'ok', text, null, { company })
   const to = (await setting(db, NIL, 'email_whatsapp_settings')).digest_to
   if (s.whatsapp && to && out.length) await run(systemUser, company, async c => { const t = await c.t.one("select title from records where doctype='message_templates' and data->>'use_for'='Mail Digest' and data->>'status'='Approved' limit 1"); await queue(c, { channel: 'WhatsApp', to, name: 'Owner', body: text, template: t?.title, params: t ? [text.replace(/\n/g, ' | ').slice(0, 900)] : undefined, source: 'digest' }) })
   return text

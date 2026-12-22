@@ -1,0 +1,21 @@
+name: Deploy
+# Runs only when someone presses "Run workflow".
+on: workflow_dispatch
+permissions: { contents: read }
+concurrency: deploy
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update the server
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          LOGIN: ${{ secrets.DEPLOY_USER }}
+          DIR: ${{ secrets.DEPLOY_PATH }}
+          KEY: ${{ secrets.DEPLOY_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_HOST_KEY }}
+          SHA: ${{ github.sha }}
+        run: |
+          [ -n "$HOST" ] && [ -n "$KNOWN" ] || { echo "Add the DEPLOY_ secrets first (see README)"; exit 1; }
+          install -m 700 -d ~/.ssh && printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts && (umask 077; printf '%s\n' "$KEY" > ~/.ssh/key)
+          ssh -i ~/.ssh/key "$LOGIN@$HOST" "cd '$DIR' && sh deploy/backup.sh && git fetch origin && git checkout --detach '$SHA' && docker compose up -d --build"

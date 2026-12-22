@@ -10,6 +10,10 @@ test('enquiry becomes a quotation without typing again', async ({ page }) => {
   await page.getByLabel('Qty').first().fill('2'); await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page.locator('main h1')).toContainText('ENQ/'); await page.getByRole('button', { name: 'Quotation', exact: true }).click(); await expect(page.locator('main h1')).toHaveText('New Quotation')
   await expect(page.getByLabel('Customer *')).toHaveValue(/Demo Steel/); await expect(page.getByLabel('Qty').first()).toHaveValue('2'); await page.getByRole('button', { name: 'Submit' }).click(); await expect(page.locator('main h1')).toContainText('QT/'); await expect(page.locator('main')).toContainText('34,22,000.00')
 })
+test('alerts and dashboards update without a reload', async ({ page }) => {
+  await login(page, 'admin'); await page.goto('/s/md_dashboard'); await expect(page.getByRole('heading', { name: 'MD Dashboard' })).toBeVisible(); await page.waitForTimeout(1000)
+  const again = page.waitForResponse(r => r.url().includes('/api/dash/md'), { timeout: 8000 }); await page.request.post('/api/docs/lead', { data: { name: 'Live Update Lead', source: 'Website', status: 'New' } }); expect((await again).ok()).toBe(true)
+})
 test('a wrong form is not saved and says why', async ({ page }) => { await login(page, 'admin'); await page.goto('/s/customer/new'); await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page.locator('[aria-invalid=true]').first()).toBeVisible(); await expect(page.getByRole('alert').first()).toContainText('required') })
 test('field form is kept without network and sent later', async ({ page, context }) => {
   await login(page, 'service'); await page.goto('/s/visit_report/new'); await page.getByLabel('Person Met *').fill('Site incharge'); await page.getByLabel('Discussion *').fill('Offline visit note'); await context.setOffline(true); await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page.getByText('No network 1 to send')).toBeVisible()
