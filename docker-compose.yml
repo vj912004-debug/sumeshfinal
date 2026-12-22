@@ -1,0 +1,36 @@
+# Whole system on one server. Copy .env.example to .env, fill it, then: docker compose up -d --build
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment: { POSTGRES_USER: erp, POSTGRES_DB: erp, POSTGRES_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in .env}", TZ: Asia/Kolkata }
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U erp"], interval: 5s, retries: 20 }
+  erp:
+    build: .
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      # Leave DATABASE_URL empty in .env to use the database above, or put the Supabase connection string there.
+      DATABASE_URL: "${DATABASE_URL:-postgresql://erp:${DB_PASSWORD}@db:5432/erp}"
+      APP_SECRET: "${APP_SECRET:?Set APP_SECRET in .env}"
+      PUBLIC_URL: "${PUBLIC_URL:?Set PUBLIC_URL in .env}"
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      TRUST_PROXY: "1"
+    security_opt: ["no-new-privileges:true"]
+  nginx:
+    image: nginx:1.29-alpine
+    restart: unless-stopped
+    depends_on: [erp]
+    ports: ["80:80", "443:443"]
+    volumes: ["./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./deploy/certs:/etc/nginx/certs:ro"]
+  n8n: # Optional workflow tool: docker compose --profile n8n up -d
+    profiles: [n8n]
+    image: docker.n8n.io/n8nio/n8n
+    restart: unless-stopped
+    environment: { GENERIC_TIMEZONE: Asia/Kolkata, TZ: Asia/Kolkata }
+    ports: ["127.0.0.1:5678:5678"]
+    volumes: ["n8n:/home/node/.n8n"]
+volumes: { db: {}, n8n: {} }

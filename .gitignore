@@ -4,3 +4,9 @@ data
 .env
 test-results
 playwright-report
+backups
+.env.*
+!.env.example
+deploy/certs/*
+!deploy/certs/.gitkeep
+playwright/.cache

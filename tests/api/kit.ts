@@ -1,10 +1,13 @@
+import { randomBytes } from 'node:crypto'
 import type { Row } from '../../shared/calc.ts'
 process.env.APP_SECRET = 'only-for-tests-only-for-tests'; process.env.ADMIN_EMAIL = 'admin@erp.local'; process.env.ADMIN_PASSWORD = 'Admin-pass-123'; process.env.DATABASE_URL = ''; process.env.RATE_FACTOR = '100'; process.env.ANTHROPIC_API_KEY = ''
 export const PW = 'Admin-pass-123'
 /** A complete server with its own empty database in memory, plus the engine for direct calls. */
 export async function start(withDemo = true) {
   const { boot } = await import('../../api/src/main.ts'), D = await import('../../api/src/db.ts'), { demo } = await import('../../api/src/demo.ts'), comms = await import('../../api/src/comms.ts'), core = await import('../../api/src/core.ts'), E = await import('../../api/src/engine.ts'), L = await import('../../api/src/loaders.ts'), { DOCS } = await import('../../shared/docs.ts'), { hash } = await import('../../api/src/auth.ts')
-  const s = await boot({ memory: true, port: 0, jobs: false, quiet: true }), db = D.db; await db.q('update users set must_change=false')
+  // TEST_PG=postgresql://user:pass@localhost/postgres runs the same tests on a real server, one new database per file.
+  if (process.env.TEST_PG) { const pg = (await import('pg')).default, name = 'erp_test_' + randomBytes(5).toString('hex'), a = new pg.Client({ connectionString: process.env.TEST_PG }); await a.connect(); await a.query('create database ' + name); await a.end(); const u = new URL(process.env.TEST_PG); u.pathname = '/' + name; process.env.DATABASE_URL = u.href }
+  const s = await boot({ memory: !process.env.TEST_PG, port: 0, jobs: false, quiet: true }), db = D.db; await db.q('update users set must_change=false')
   const cos = await db.q("select id,title from records where doctype='company_profile' order by created_at"), co = cos[0].id as string, x = (withDemo ? await demo(co) : {}) as Awaited<ReturnType<typeof demo>>
   const C = <T>(fn: (c: any) => Promise<T>, company = co) => comms.run(core.systemUser, company, fn)
   const make = (t: string, d: Row, company = co) => C(async c => { const r = await E.save(c, t, null, d); return DOCS[t].kind === 'doc' ? (await E.submit(c, r.id)).rec : r }, company)
